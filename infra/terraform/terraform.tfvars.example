@@ -3,3 +3,10 @@ github_repo  = "uzairahm290/crashcase-ai"
 budget_email = "you@example.com"
 # admin_cidr  = "203.0.113.10/32"   # your IP, to open /docs on port 8080
 # llm_api_key = "gsk_..."           # Groq key; or set TF_VAR_llm_api_key
+# Real model (after `python scripts/fetch_weights.py --s3 s3://$(terraform output -raw data_bucket)/models/damage-seg.pt`
+# and setting the GitHub variable INSTALL_ML=true):
+# detector_backend = "yolo"
+# embedder_backend = "clip"
+# worker_cpu       = 2048
+# worker_memory    = 4096   # Fargate needs at least 4 GB at 2 vCPU
+# api_memory       = 2048

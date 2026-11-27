@@ -56,3 +56,25 @@ def test_detector_resolves_champion_weights(tmp_path, monkeypatch):
     path = resolve_weights("models:/m@champion")
     assert path.endswith("best.pt") and open(path, "rb").read() == b"fake weights"
     assert resolve_weights("models/local.pt") == "models/local.pt"
+
+
+def test_detector_downloads_s3_weights_once(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from crashcase.pipeline.detector import resolve_weights
+
+    calls = []
+
+    class FakeS3:
+        def download_file(self, bucket, key, dest):
+            calls.append((bucket, key))
+            with open(dest, "wb") as f:
+                f.write(b"s3 weights")
+
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda name: FakeS3()))
+    uri = "s3://claims-bucket/models/damage-seg.pt"
+    path = resolve_weights(uri, cache_dir=str(tmp_path))
+    assert open(path, "rb").read() == b"s3 weights"
+    assert resolve_weights(uri, cache_dir=str(tmp_path)) == path
+    assert calls == [("claims-bucket", "models/damage-seg.pt")]

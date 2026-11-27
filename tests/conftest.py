@@ -30,6 +30,9 @@ def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("CC_INLINE_PROCESSING", "true")
     monkeypatch.setenv("CC_INDEX_BACKEND", "memory")
     monkeypatch.setenv("CC_LLM_API_KEY", "")
+    # A developer's .env may point at real models; tests always use the dependency-free ones.
+    monkeypatch.setenv("CC_DETECTOR_BACKEND", "stub")
+    monkeypatch.setenv("CC_EMBEDDER_BACKEND", "histogram")
 
     from crashcase.config import get_settings
     from crashcase.pipeline import retrieval

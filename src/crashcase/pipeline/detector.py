@@ -49,11 +49,29 @@ class StubDetector:
         ]
 
 
-def resolve_weights(uri: str) -> str:
-    """Local path as-is; "models:/name@champion" or "runs:/..." is downloaded from MLflow."""
+def resolve_weights(uri: str, cache_dir: str = "models/.cache") -> str:
+    """Return a local path to the weights named by `uri`.
+
+    - a local path is returned as-is
+    - "s3://bucket/key.pt" is downloaded once into `cache_dir` (how ECS tasks get the model)
+    - "models:/name@champion" or "runs:/..." is downloaded from MLflow
+    """
+    from pathlib import Path
+
+    if uri.startswith("s3://"):
+        import boto3
+
+        bucket, _, key = uri.removeprefix("s3://").partition("/")
+        local = Path(cache_dir) / bucket / key
+        if not local.is_file():
+            local.parent.mkdir(parents=True, exist_ok=True)
+            tmp = local.with_suffix(local.suffix + ".part")
+            boto3.client("s3").download_file(bucket, key, str(tmp))
+            tmp.rename(local)
+        return str(local)
+
     if not uri.startswith(("models:/", "runs:/")):
         return uri
-    from pathlib import Path
 
     import mlflow
 

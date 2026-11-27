@@ -72,9 +72,21 @@ variable "llm_api_key" {
 }
 
 variable "detector_backend" {
-  description = "stub until trained weights are in S3, then yolo."
+  description = "stub, or yolo once the weights are uploaded (scripts/fetch_weights.py --s3) and images are built with INSTALL_ML=true."
   type        = string
   default     = "stub"
+}
+
+variable "damage_weights" {
+  description = "Where yolo loads the damage model from. Empty = s3://<data bucket>/models/damage-seg.pt."
+  type        = string
+  default     = ""
+}
+
+variable "embedder_backend" {
+  description = "histogram, or clip with the INSTALL_ML image."
+  type        = string
+  default     = "histogram"
 }
 
 variable "log_retention_days" {

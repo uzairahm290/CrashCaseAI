@@ -26,7 +26,7 @@ flowchart LR
 ```
 
 1. **Quality gate.** Blurry, dark or overexposed photos are sent back before any model runs.
-2. **Damage and parts.** Two YOLOv8-seg models find the damage (dent, scratch, crack, glass, lamp, tyre) and the car part. Overlapping their masks gives "dent on front bumper, 18% of the part".
+2. **Damage and parts.** A YOLOv8-seg model finds the damage (dent, scratch, crack, glass, lamp, tyre). An optional second model finds the car part, and overlapping their masks gives "dent on front bumper, 18% of the part". The parts model isn't trained yet (see [Limits](#limits-worth-knowing)).
 3. **Retrieval.** Each damage crop is embedded and matched against past claims in pgvector, filtered by damage type, part and car category.
 4. **Pricing.** Each similar claim's real price is transferred to this case with a parts-and-labour cost model (severity, repair or replace, part, car size), then averaged by visual similarity. With no similar claims, the cost model prices it alone.
 5. **Fraud checks.** A 256-bit perceptual hash catches photos reused from earlier claims; EXIF catches photos edited in Photoshop and similar apps.
@@ -53,11 +53,20 @@ flowchart LR
 
 ## Run it locally
 
-You need Docker. Everything works without trained weights: a stub detector stands in until a model is trained, so the full system can be deployed and tested first.
+You need Docker. The defaults use a stub detector and colour-histogram embeddings, so the full system runs with no weights and a light image.
 
 ```bash
 cp .env.example .env
 docker compose up --build
+```
+
+To run the trained model instead:
+
+```bash
+make weights      # champion from the public DagsHub registry -> models/damage-seg.pt
+# in .env: CC_DETECTOR_BACKEND=yolo, CC_EMBEDDER_BACKEND=clip, INSTALL_ML=true
+docker compose up --build -d
+make seed-real    # replace the generated claim index with real CarDD val crops (YOLO + CLIP)
 ```
 
 | Service | URL |
@@ -143,13 +152,15 @@ make export-runs    # docs/mlflow/: runs.csv, runs.json, registered_model.json, 
 dvc metrics show    # baseline and model metrics from the committed run
 ```
 
-`training/train.py` logs to `MLFLOW_TRACKING_URI` (default `./mlflow.db`). To serve the registered model, set `CC_DETECTOR_BACKEND=yolo` and `CC_DAMAGE_WEIGHTS=models:/crashcase-damage-seg@champion`, and build the image with `INSTALL_ML=true`.
+`training/train.py` logs to `MLFLOW_TRACKING_URI` (default `./mlflow.db`). The app reads the model from `CC_DAMAGE_WEIGHTS`: a local path (default `models/damage-seg.pt`, filled by `make weights`), an MLflow URI such as `models:/crashcase-damage-seg@champion`, or an `s3://` URI (what ECS uses).
 
-Once real weights exist, rebuild the index from real photo crops so retrieval compares like with like:
+With real weights, rebuild the claim index from real photo crops so retrieval compares like with like. `make seed-real` runs this inside the compose stack:
 
 ```bash
-python scripts/seed_claims.py --images datasets/cardd_yolo/images/val --force
+python scripts/seed_claims.py --images datasets/CarDD_COCO/val2017 --replace   # approved claims are kept
 ```
+
+The index uses the val split, never test, so demo photos from the test split are never already in it.
 
 ## MLOps flows (Prefect)
 
@@ -195,6 +206,14 @@ Then in the GitHub repo settings:
 2. Add the variable `DEPLOY_ENABLED` = `true`.
 3. Run the **Deploy** workflow once with *seed* ticked to fill the claim index.
 
+The first deploy uses the stub detector. To switch to the trained model:
+
+```bash
+python scripts/fetch_weights.py --s3 s3://$(terraform output -raw data_bucket)/models/damage-seg.pt
+```
+
+then set the GitHub variable `INSTALL_ML` = `true`, uncomment the real-model lines in `terraform.tfvars` (`detector_backend = "yolo"`, `embedder_backend = "clip"`, larger worker and API sizes) and `terraform apply`. Tasks download the weights from S3 once at start-up.
+
 From then on, every push to `main` that passes CI deploys itself:
 
 1. Build both images and push them to ECR.
@@ -238,7 +257,7 @@ web/            Next.js adjuster app
 serving/        BentoML detector service
 training/       data checks, leakage check, CarDD conversion, baselines, YOLOv8-seg training
 infra/terraform AWS infrastructure
-scripts/        seeding, Label Studio, canary deploy
+scripts/        seeding, fetching weights, Label Studio, canary deploy
 monitoring/     Prometheus config, Grafana dashboard
 configs/        repair cost table, LLM prompt versions, Label Studio config
 ```
@@ -255,5 +274,7 @@ CI runs lint, the full test suite against a real pgvector database, the web buil
 ## Limits worth knowing
 
 - **Repair costs are synthetic.** No public dataset has them, so the claims database is generated from `configs/cost_table.yaml` (rough Pakistani workshop prices). The pipeline is built so real insurer data can replace it, and approved claims already do.
-- **The stub detector is a placeholder.** It returns plausible fake detections so the system can be deployed and tested before a model exists. Visual similarity only means something once real crops are indexed with CLIP or DINOv2.
+- **There is no parts model yet.** The damage model is trained, but no car-part segmentation model is, so every detection's part is `unknown` and severity is estimated from the damage mask's share of the photo rather than of the part. Pricing falls back to the cost table's generic part price. `CC_PARTS_WEIGHTS` is ready for a parts model (CarDD has no part labels; a dataset such as Car Parts Segmentation would be needed).
+- **The model is small.** YOLOv8n-seg after 15 epochs is weakest on cracks (test F1 0.61, against 0.77 to 0.94 for the other five classes).
+- **The stub detector is for development only.** It returns fake detections, so the stack can run without weights or PyTorch. The demo and the screenshots use the trained model.
 - **Estimates are drafts.** An adjuster signs off on every claim, and the app is built around that decision.
