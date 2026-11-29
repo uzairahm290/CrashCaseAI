@@ -16,8 +16,11 @@ PARTS = [
     "headlight",
     "taillight",
     "windshield",
+    "rear_glass",
+    "mirror",
+    "trunk",
     "tire",
-    "unknown",
+    "unknown",  # keep last: StubDetector picks from the others
 ]
 CAR_CATEGORIES = ["hatchback", "sedan", "suv"]
 

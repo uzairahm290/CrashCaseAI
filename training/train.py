@@ -1,25 +1,28 @@
 """Fine-tune YOLOv8-seg and track everything in MLflow.
 
-    python training/train.py            # reads params.yaml; normally run by `dvc repro`
+    python training/train.py                          # damage model: params.yaml `train:`
+    python training/train.py --section train_parts    # car-parts model: `train_parts:`
+Both are normally run by `dvc repro`.
 
 MLFLOW_TRACKING_URI picks the server (the compose stack's is http://localhost:5000); unset, runs
 go to ./mlflow.db, which `mlflow ui --backend-store-uri sqlite:///mlflow.db` opens.
 
 What the run records:
-  params     everything under `train:` in params.yaml, and the split sizes
+  params     everything under the section in params.yaml, and the split sizes
   tags       git commit, DVC md5 of the raw and converted data, a content fingerprint of the data
   metrics    val/...    mask and box mAP on val (used for early stopping and model selection)
              test/...   the same on the held-out test split, plus the image-level F1 that the
                         baselines report, so the two can be compared directly
   artifacts  best weights, training plots, params.yaml, dvc.lock, the leakage report
 
-The run's weights are registered as a new version of `train.registered_model`. The `champion`
+The run's weights are registered as a new version of the section's `registered_model`. The `champion`
 alias moves to it only if its val mask mAP beats the current champion's. Test scores never pick
 the model: they are reported, not optimised.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -101,7 +104,12 @@ def register(name: str, run):
 
 
 def main() -> None:
-    params = yaml.safe_load(Path("params.yaml").read_text())["train"]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--section", default="train", help="params.yaml section: train or train_parts")
+    section = ap.parse_args().section
+    params = yaml.safe_load(Path("params.yaml").read_text())[section]
+    out_weights = Path(params.get("out", "models/damage-seg.pt"))
+    metrics_file = Path(params.get("metrics_file", "metrics.json"))
     cfg = data_yaml(params["data"])
     names = [cfg["names"][i] for i in sorted(cfg["names"])]
     yolo_settings.update({"mlflow": False})  # we log explicitly below
@@ -112,7 +120,7 @@ def main() -> None:
         mlflow.log_params(params)
         mlflow.log_params({f"n_{s}": len(split_images(cfg, s)) for s in ("train", "val", "test")})
         tags = version_tags(cfg)
-        mlflow.set_tags({**tags, "model_type": "yolov8-seg", "stage": "train"})
+        mlflow.set_tags({**tags, "model_type": "yolov8-seg", "stage": section})
         for f in ("params.yaml", "dvc.lock", "reports/leakage.json", "reports/data_validation.json"):
             if os.path.exists(f):
                 mlflow.log_artifact(f, artifact_path="provenance")
@@ -127,7 +135,7 @@ def main() -> None:
             deterministic=True,
             fraction=params.get("fraction", 1.0),
             project="runs",
-            name="damage-seg",
+            name=out_weights.stem,
             exist_ok=True,
         )
         # Ask the trainer where it saved: Ultralytics 8.4 nests runs under the task name
@@ -144,8 +152,8 @@ def main() -> None:
         }
         mlflow.log_metrics(metrics)
 
-        Path("models").mkdir(exist_ok=True)
-        shutil.copy2(best, "models/damage-seg.pt")
+        out_weights.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(best, out_weights)
         mlflow.log_artifact(str(best), artifact_path="weights")
         for plot in run_dir.glob("*.png"):
             mlflow.log_artifact(str(plot), artifact_path="plots")
@@ -161,7 +169,8 @@ def main() -> None:
         mlflow.set_tag("champion", str(champion).lower())
         print(f"registered {mv.name} version {mv.version}" + (" -> champion" if champion else ""))
 
-        Path("metrics.json").write_text(json.dumps(metrics, indent=2))  # for `dvc metrics show`
+        metrics_file.parent.mkdir(parents=True, exist_ok=True)
+        metrics_file.write_text(json.dumps(metrics, indent=2))  # for `dvc metrics show`
 
 
 if __name__ == "__main__":

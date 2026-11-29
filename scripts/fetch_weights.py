@@ -1,7 +1,8 @@
-"""Download the registered damage model so the app can run the real detector.
+"""Download a registered model (damage by default, or parts) so the app can run the real detector.
 
     python scripts/fetch_weights.py                  # champion from DagsHub -> models/damage-seg.pt
     python scripts/fetch_weights.py --s3 s3://BUCKET/models/damage-seg.pt   # and upload it for ECS
+    python scripts/fetch_weights.py --model-uri models:/crashcase-parts-seg@champion --out models/parts-seg.pt
 
 The DagsHub registry is public, so no credentials are needed to read it. Set
 MLFLOW_TRACKING_URI to fetch from another MLflow server instead.

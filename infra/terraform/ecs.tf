@@ -45,6 +45,7 @@ locals {
     { name = "CC_S3_BUCKET", value = aws_s3_bucket.data.bucket },
     { name = "CC_DETECTOR_BACKEND", value = var.detector_backend },
     { name = "CC_DAMAGE_WEIGHTS", value = coalesce(var.damage_weights, "s3://${aws_s3_bucket.data.bucket}/models/damage-seg.pt") },
+    { name = "CC_PARTS_WEIGHTS", value = var.parts_weights },
     { name = "CC_EMBEDDER_BACKEND", value = var.embedder_backend },
     { name = "CC_AUTO_SEED", value = "false" },
     { name = "CC_CORS_ORIGINS", value = "http://${aws_lb.main.dns_name}" },

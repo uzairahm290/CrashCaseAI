@@ -34,8 +34,10 @@ class Settings(BaseSettings):
     # Closed loop: a drift check that finds drift starts .github/workflows/retrain.yml
     retrain_on_drift: bool = False
     github_token: str = ""  # fine-grained token with Contents: read & write on github_repo
-    github_repo: str = "uzairahm290/CrashCase-AI"
+    github_repo: str = "uzairahm290/CrashCaseAI"
     retrain_cooldown_hours: float = 6
+    # Car-part model, same forms as damage_weights (e.g. models:/crashcase-parts-seg@champion).
+    # Empty: every part is "unknown" and severity is the damage's share of the photo.
     parts_weights: str = ""
     embedder_backend: str = "histogram"  # "histogram" or "clip"
     embed_dim: int = 512

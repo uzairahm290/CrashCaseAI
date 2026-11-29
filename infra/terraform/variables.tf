@@ -83,6 +83,12 @@ variable "damage_weights" {
   default     = ""
 }
 
+variable "parts_weights" {
+  description = "Car-part model for yolo, e.g. s3://<data bucket>/models/parts-seg.pt. Empty = no parts model (every part unknown)."
+  type        = string
+  default     = ""
+}
+
 variable "embedder_backend" {
   description = "histogram, or clip with the INSTALL_ML image."
   type        = string

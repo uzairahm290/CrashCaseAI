@@ -12,6 +12,9 @@ replace_part_pkr:          # cost of a new part, fitted
   headlight: 30000
   taillight: 18000
   windshield: 40000
+  rear_glass: 25000
+  mirror: 12000
+  trunk: 60000              # boot lid or tailgate
   tire: 22000
   unknown: 40000
 

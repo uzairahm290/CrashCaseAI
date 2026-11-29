@@ -18,7 +18,7 @@ if [ ! -d datasets/CarDD_COCO ]; then
 fi
 
 echo "== MLflow: ${MLFLOW_TRACKING_URI:-sqlite:///mlflow.db (local)}"
-dvc repro --force ${1:+"$1"}
+dvc repro --force "${1:-train}"   # the damage model; the parts model is `make train-parts`
 
 echo "== metrics: this run vs the committed (registered) run"
 dvc metrics diff HEAD --all || true

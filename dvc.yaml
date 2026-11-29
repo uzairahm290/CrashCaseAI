@@ -1,4 +1,5 @@
 # dvc repro   -> validate, de-duplicate, convert, baseline, train; re-running only what changed.
+# dvc repro train_parts -> the car-parts model only (downloads carparts-seg; needs no CarDD).
 # Raw data is tracked by datasets/CarDD_COCO.dvc; `dvc pull` fetches it from the remote.
 # A failing check exits non-zero and stops the pipeline before any training happens.
 stages:
@@ -60,4 +61,25 @@ stages:
       - models/damage-seg.pt
     metrics:
       - metrics.json:
+          cache: false
+
+  prepare_parts:
+    cmd: python training/prepare_parts.py --out datasets/parts_yolo
+    deps:
+      - training/prepare_parts.py
+    outs:
+      - datasets/parts_yolo
+
+  train_parts:
+    cmd: python training/train.py --section train_parts
+    deps:
+      - training/train.py
+      - training/common.py
+      - datasets/parts_yolo
+    params:
+      - train_parts
+    outs:
+      - models/parts-seg.pt
+    metrics:
+      - reports/parts_metrics.json:
           cache: false

@@ -20,10 +20,10 @@ from crashcase.pipeline.retrieval import PastClaim
 from crashcase.schemas import CAR_CATEGORIES, DAMAGE_TYPES
 
 PARTS_FOR_DAMAGE = {
-    "dent": ["front_bumper", "rear_bumper", "door", "hood", "fender"],
-    "scratch": ["front_bumper", "rear_bumper", "door", "hood", "fender"],
-    "crack": ["front_bumper", "rear_bumper", "fender"],
-    "glass_shatter": ["windshield"],
+    "dent": ["front_bumper", "rear_bumper", "door", "hood", "fender", "trunk"],
+    "scratch": ["front_bumper", "rear_bumper", "door", "hood", "fender", "trunk", "mirror"],
+    "crack": ["front_bumper", "rear_bumper", "fender", "mirror"],
+    "glass_shatter": ["windshield", "rear_glass"],
     "lamp_broken": ["headlight", "taillight"],
     "tire_flat": ["tire"],
 }

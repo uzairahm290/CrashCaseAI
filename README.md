@@ -26,7 +26,7 @@ flowchart LR
 ```
 
 1. **Quality gate.** Blurry, dark or overexposed photos are sent back before any model runs.
-2. **Damage and parts.** A YOLOv8-seg model finds the damage (dent, scratch, crack, glass, lamp, tyre). An optional second model finds the car part, and overlapping their masks gives "dent on front bumper, 18% of the part". The parts model isn't trained yet (see [Limits](#limits-worth-knowing)).
+2. **Damage and parts.** A YOLOv8-seg model finds the damage (dent, scratch, crack, glass, lamp, tyre). A second YOLOv8-seg model finds the car parts, and the damage goes on the part its mask overlaps most: "dent on front bumper, 18% of the part". Damage that lands on no detected part stays `unknown` (see [Limits](#limits-worth-knowing)).
 3. **Retrieval.** Each damage crop is embedded and matched against past claims in pgvector, filtered by damage type, part and car category.
 4. **Pricing.** Each similar claim's real price is transferred to this case with a parts-and-labour cost model (severity, repair or replace, part, car size), then averaged by visual similarity. With no similar claims, the cost model prices it alone.
 5. **Fraud checks.** A 256-bit perceptual hash catches photos reused from earlier claims; EXIF catches photos edited in Photoshop and similar apps.
@@ -141,6 +141,20 @@ Held-out CarDD test split, 374 photos. Image-level scores ask "which of the six 
 | `yolov8n-seg`, 15 epochs | **0.811** | **0.837** | **0.639** | **0.490** |
 
 On val, which chose the model, YOLO reaches mask mAP50-95 0.512 and mAP50 0.682. Runs, metrics and the registry are on DagsHub: [experiments](https://dagshub.com/uzairahm290/CrashCase-AI.mlflow/#/experiments/0) and [models](https://dagshub.com/uzairahm290/CrashCase-AI.mlflow/#/models/crashcase-damage-seg). An export is in [docs/mlflow/](docs/mlflow/). The run trained on a Kaggle T4 (`training/kaggle/crashcase_train.ipynb`) and logged to a local MLflow store there. `scripts/import_mlflow_runs.py` copied it to DagsHub unchanged, and each copied run is tagged `imported_from` with its original run id.
+
+### The car-parts model
+
+CarDD has no part labels, so the parts model trains on a second dataset: Ultralytics' [carparts-seg](https://docs.ultralytics.com/datasets/segment/carparts-seg) (3,156 train / 401 val / 276 test photos). Its 23 classes name each door, light and mirror by side; `training/prepare_parts.py` merges them into the part names the cost table prices (every door becomes `door`, front lights `headlight`, tailgate and trunk `trunk`) and drops its non-part `object` class. It has no fender class, so the model never says `fender`.
+
+```bash
+make train-parts      # dvc repro prepare_parts train_parts (GPU: training/kaggle_parts/crashcase_parts.ipynb)
+make weights-parts    # champion of crashcase-parts-seg -> models/parts-seg.pt
+make parts-coverage   # how often CarDD test damage lands on a detected part
+```
+
+`train.py --section train_parts` trains it the same way as the damage model, into its own MLflow experiment and registered model `crashcase-parts-seg` with its own `champion` alias. Point `CC_PARTS_WEIGHTS` at it (a path, `models:/crashcase-parts-seg@champion` or `s3://`). Its mAP on carparts-seg test is in `reports/parts_metrics.json`.
+
+There is no ground truth for parts on claim photos, so `scripts/parts_coverage.py` reports what can be measured on CarDD test: the share of damage detections put on a part, which parts, and for lamp, glass and tyre damage, the share put on a part where that damage can physically be. Results: `reports/parts_coverage.json`.
 
 ### What MLflow records
 
@@ -274,7 +288,7 @@ CI runs lint, the full test suite against a real pgvector database, the web buil
 ## Limits worth knowing
 
 - **Repair costs are synthetic.** No public dataset has them, so the claims database is generated from `configs/cost_table.yaml` (rough Pakistani workshop prices). The pipeline is built so real insurer data can replace it, and approved claims already do.
-- **There is no parts model yet.** The damage model is trained, but no car-part segmentation model is, so every detection's part is `unknown` and severity is estimated from the damage mask's share of the photo rather than of the part. Pricing falls back to the cost table's generic part price. `CC_PARTS_WEIGHTS` is ready for a parts model (CarDD has no part labels; a dataset such as Car Parts Segmentation would be needed).
+- **Parts on close-ups.** The parts model learned from carparts-seg, which is mostly whole-car photos; CarDD and real claims are often tight close-ups of the damage. When no part is found under the damage, the part is `unknown`, severity is the damage's share of the photo, and pricing uses the cost table's generic part price. `reports/parts_coverage.json` says how often that happens. Without `CC_PARTS_WEIGHTS`, every part is `unknown`.
 - **The model is small.** YOLOv8n-seg after 15 epochs is weakest on cracks (test F1 0.61, against 0.77 to 0.94 for the other five classes).
 - **The stub detector is for development only.** It returns fake detections, so the stack can run without weights or PyTorch. The demo and the screenshots use the trained model.
 - **Estimates are drafts.** An adjuster signs off on every claim, and the app is built around that decision.

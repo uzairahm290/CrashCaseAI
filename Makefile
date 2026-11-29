@@ -1,5 +1,5 @@
 # One command to reproduce the registered model:  make reproduce   (or: make reproduce-docker)
-.PHONY: setup reproduce reproduce-docker baseline mlflow-ui export-runs weights seed-real test
+.PHONY: setup reproduce reproduce-docker baseline mlflow-ui export-runs weights weights-parts train-parts parts-coverage seed-real test
 
 setup:            ## install the training dependencies into the current Python
 	pip install -e ".[train,dev]"
@@ -21,6 +21,15 @@ export-runs:      ## write runs and registry to docs/mlflow/ for submission
 
 weights:          ## download the champion model from the DagsHub registry to models/damage-seg.pt
 	python scripts/fetch_weights.py
+
+weights-parts:    ## download the champion car-parts model to models/parts-seg.pt
+	python scripts/fetch_weights.py --model-uri models:/crashcase-parts-seg@champion --out models/parts-seg.pt
+
+train-parts:      ## carparts-seg -> CrashCase part names -> YOLOv8n-seg (GPU: use training/kaggle_parts/)
+	dvc repro prepare_parts train_parts
+
+parts-coverage:   ## share of CarDD test damage that the parts model puts on a part
+	python scripts/parts_coverage.py --images datasets/CarDD_COCO/test2017
 
 seed-real:        ## rebuild the claim index from real CarDD val crops (YOLO + CLIP), in the compose stack
 	docker compose run --rm -e CC_DETECTOR_BACKEND=yolo -e CC_EMBEDDER_BACKEND=clip \

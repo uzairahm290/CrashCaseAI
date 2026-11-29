@@ -29,6 +29,21 @@ train:
   registered_model: crashcase-damage-seg
   run_name: yolov8n-seg
 
+train_parts:                   # car-part segmentation (carparts-seg, merged to CrashCase part names)
+  model: yolov8n-seg.pt
+  data: datasets/parts_yolo/data.yaml
+  epochs: 20
+  imgsz: 640                   # same as the damage model, so their masks line up pixel for pixel
+  batch: 16
+  seed: 0
+  fraction: 1.0
+  conf: 0.25
+  experiment: crashcase-parts-seg
+  registered_model: crashcase-parts-seg
+  run_name: yolov8n-seg-parts
+  out: models/parts-seg.pt
+  metrics_file: reports/parts_metrics.json
+
 gate:
   tolerance: 0.01               # a candidate may trail production by at most this on any gated metric
 

@@ -126,6 +126,10 @@ class YoloDetector:
         if self.parts_model is not None:
             parts = self.parts_model.predict(image, conf=self.conf, verbose=False)[0]
             p_masks, p_names, _, _ = self._masks(parts)
+            if d_masks and p_masks and p_masks[0].shape != d_masks[0].shape:
+                # Masks come at each model's inference size; trained at different imgsz they differ
+                size = d_masks[0].shape[::-1]
+                p_masks = [np.asarray(Image.fromarray(m).resize(size, Image.NEAREST)) for m in p_masks]
 
         out: list[Detection] = []
         for mask, name, conf, box, outline in zip(d_masks, d_names, d_confs, d_boxes, outlines, strict=True):
