@@ -61,6 +61,20 @@ app.add_middleware(
 Instrumentator().instrument(app).expose(app, include_in_schema=False)
 
 
+def _register_drift_metrics() -> None:
+    from prometheus_client import REGISTRY
+
+    from crashcase.monitoring.alerts import DriftCollector
+
+    try:
+        REGISTRY.register(DriftCollector(get_sessionmaker(get_settings())))
+    except ValueError:
+        pass  # already registered (module re-imported in tests)
+
+
+_register_drift_metrics()
+
+
 def _session(settings: Settings = Depends(get_settings)):
     Session = get_sessionmaker(settings)
     with Session() as session:
@@ -252,10 +266,20 @@ def run_drift(
     settings: Settings = Depends(get_settings),
     session=Depends(_session),
 ):
-    """Run a drift check now. Prefect also runs this daily (flows/drift_flow.py)."""
+    """Run a drift check now. Prefect also runs this daily (flows/drift_flow.py).
+
+    Drift starts the retrain workflow when CC_RETRAIN_ON_DRIFT is on (monitoring/alerts.py)."""
+    from crashcase.monitoring.alerts import maybe_trigger_retrain
     from crashcase.monitoring.drift import run_drift_check
 
-    return _drift_out(run_drift_check(session, settings, current_days=current_days))
+    row = run_drift_check(session, settings, current_days=current_days)
+    try:
+        outcome = maybe_trigger_retrain(session, settings, row)
+    except Exception as e:  # noqa: BLE001 - the check itself succeeded; report the trigger failure
+        log.exception("could not trigger retraining")
+        outcome = f"trigger failed: {type(e).__name__}"
+    log.info("drift report %s: %s (%s)", row.id, row.status, outcome)
+    return _drift_out(row)
 
 
 @app.get("/drift/{report_id}/report")

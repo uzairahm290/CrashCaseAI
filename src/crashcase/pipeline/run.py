@@ -67,6 +67,7 @@ class Pipeline:
                 detections = self.detector.detect(img)
             for det in detections:
                 metrics.DETECTIONS.labels(damage_type=det.damage_type).inc()
+                metrics.CONFIDENCE.observe(det.confidence)
                 with _stage("embed"):
                     vec = self.embedder.embed(crop(img, det.bbox))
                 with _stage("retrieve"):

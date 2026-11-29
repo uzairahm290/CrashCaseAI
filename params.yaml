@@ -28,3 +28,17 @@ train:
   experiment: crashcase-damage-seg
   registered_model: crashcase-damage-seg
   run_name: yolov8n-seg
+
+gate:
+  tolerance: 0.01               # a candidate may trail production by at most this on any gated metric
+
+retrain:                        # fine-tune after drift; sized for a free CPU runner (~20 min)
+  epochs: 3
+  batch: 16
+  lr0: 0.002                    # small: adapt the champion, don't unlearn it
+  freeze: 10                    # backbone layers kept fixed while fine-tuning
+  train_sample: 600             # CarDD train photos kept, to avoid forgetting
+  new_batch: 300                # the new data: train photos re-shot in low light, same labels
+  val_sample: 200               # for early stopping only; the gate uses the test split
+  seed: 0
+  shift: {brightness: 0.5, blur: 0.8, noise: 10.0}

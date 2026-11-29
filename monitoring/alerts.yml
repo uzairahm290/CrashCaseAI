@@ -1,0 +1,49 @@
+# Prometheus alert rules. Firing alerts show at http://localhost:9090/alerts and on the
+# Grafana dashboard. The drift alert is the one that also starts retraining (via the API).
+groups:
+  - name: crashcase-model
+    rules:
+      - alert: DataDriftDetected
+        expr: crashcase_drift_detected == 1
+        labels: {severity: warning}
+        annotations:
+          summary: "Input/prediction drift: {{ $value }} on the last Evidently check"
+          description: >-
+            The last drift check found drift (share {{ with query "crashcase_drift_share" }}{{ . | first | value | printf "%.2f" }}{{ end }}).
+            Retraining is triggered automatically when CC_RETRAIN_ON_DRIFT is on.
+
+      - alert: ModelConfidenceDropping
+        expr: |
+          (sum(rate(crashcase_detection_confidence_sum[15m])) / sum(rate(crashcase_detection_confidence_count[15m])))
+            < 0.45
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Mean detection confidence {{ $value | printf \"%.2f\" }} over 15 min, below 0.45"
+
+  - name: crashcase-service
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="api", status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total{job="api"}[5m])), 1e-9) > 0.05
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "API 5xx rate {{ $value | humanizePercentage }} over 5 min"
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="api"}[5m]))) > 2
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "API p95 latency {{ $value | printf \"%.2f\" }}s over 5 min"
+
+      - alert: ClaimPipelineSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(crashcase_pipeline_seconds_bucket[10m]))) > 30
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Claim assessment p95 {{ $value | printf \"%.1f\" }}s over 10 min"

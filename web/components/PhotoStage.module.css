@@ -45,6 +45,44 @@
   opacity: 0.35;
 }
 
+.masks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.masks polygon {
+  fill: rgba(242, 194, 48, 0.28);
+  stroke: var(--marker);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  transition: opacity 0.15s, fill 0.15s;
+}
+
+.masks polygon[data-on] {
+  fill: rgba(242, 194, 48, 0.45);
+}
+
+.masks polygon[data-dim] {
+  opacity: 0.3;
+}
+
+.conf {
+  position: absolute;
+  right: -2px;
+  bottom: -22px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(15, 26, 44, 0.85);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .num {
   position: absolute;
   top: -14px;

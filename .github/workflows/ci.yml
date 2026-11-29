@@ -34,6 +34,76 @@ jobs:
       - name: Tests (unit + pgvector integration)
         run: pytest -v
 
+  # --- Data and model gates --------------------------------------------------------------
+  # Both pull only what they need from the DagsHub DVC remote (secret DAGSHUB_TOKEN).
+  # Either failing fails CI, and the Deploy workflow only runs after CI succeeds on main.
+  data-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install pyyaml pillow numpy "dvc[s3]>=3.50"
+      - name: DVC remote credentials
+        run: |
+          dvc remote modify origin --local access_key_id "${{ secrets.DAGSHUB_TOKEN }}"
+          dvc remote modify origin --local secret_access_key "${{ secrets.DAGSHUB_TOKEN }}"
+      - name: Cache the raw dataset (keyed on its DVC md5)
+        uses: actions/cache@v4
+        with:
+          path: .dvc/cache
+          key: dvc-raw-${{ hashFiles('datasets/CarDD_COCO.dvc') }}
+      - name: Pull the raw dataset
+        run: dvc pull datasets/CarDD_COCO.dvc
+      - name: Validate schema and quality (every image decoded)
+        run: python training/validate_data.py --src datasets/CarDD_COCO --out reports/data_validation.json
+      - name: No photo shared between train, val and test
+        run: python training/check_leakage.py --src datasets/CarDD_COCO --out reports/leakage.json
+      - name: Same exclusions as the committed pipeline
+        run: |
+          git show HEAD:reports/leakage.json > /tmp/committed.json
+          python -c "import json,sys; a,b=(json.load(open(f))['exclude'] for f in ('/tmp/committed.json','reports/leakage.json')); sys.exit(0 if a==b else 'leakage exclusions changed: re-run dvc repro and commit')"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: data-validation
+          path: reports/*.json
+
+  model-gate:
+    needs: data-validation
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_TRACKING_URI: https://dagshub.com/uzairahm290/CrashCase-AI.mlflow
+      MLFLOW_TRACKING_USERNAME: uzairahm290
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libgl1
+      - run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[train]"
+      - name: DVC remote credentials
+        run: |
+          dvc remote modify origin --local access_key_id "${{ secrets.DAGSHUB_TOKEN }}"
+          dvc remote modify origin --local secret_access_key "${{ secrets.DAGSHUB_TOKEN }}"
+      - name: Pull the candidate model and the fixed test split
+        run: >-
+          dvc pull models/damage-seg.pt datasets/cardd_yolo/data.yaml
+          datasets/cardd_yolo/images/test datasets/cardd_yolo/labels/test
+      - name: Candidate vs production on the test split
+        run: python training/eval_gate.py --candidate models/damage-seg.pt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-gate
+          path: reports/eval_gate.json
+
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -67,7 +137,7 @@ jobs:
       - run: terraform validate
 
   docker:
-    needs: [test, web]
+    needs: [test, web, model-gate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

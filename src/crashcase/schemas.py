@@ -38,6 +38,9 @@ class Detection(BaseModel):
     confidence: float
     bbox: list[float] = Field(description="x1, y1, x2, y2 in pixels")
     severity: float = Field(ge=0, le=1, description="share of the part covered by damage")
+    polygon: list[list[float]] = Field(
+        default_factory=list, description="outline of the damage mask, [[x, y], ...] in pixels"
+    )
 
 
 class QualityResult(BaseModel):

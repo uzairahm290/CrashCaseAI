@@ -190,9 +190,11 @@ def validate_split(src: Path, split: str, cfg: dict, rep: Report, check_images: 
     }
 
 
-def validate(src: Path, cfg: dict, check_images: bool = True) -> Report:
+def validate(src: Path, cfg: dict, check_images: bool | set[str] = True) -> Report:
+    """`check_images`: decode every image (True), none (False), or only these splits."""
     rep = Report()
-    results = {s: validate_split(src, s, cfg, rep, check_images) for s in SPLITS}
+    decode = set(SPLITS) if check_images is True else set(check_images or ())
+    results = {s: validate_split(src, s, cfg, rep, s in decode) for s in SPLITS}
     results = {s: r for s, r in results.items() if r is not None}
 
     expected = sorted(cfg["classes"])
@@ -228,10 +230,17 @@ def main() -> int:
     p.add_argument("--out", default="reports/data_validation.json")
     p.add_argument("--params", default="params.yaml")
     p.add_argument("--skip-image-decode", action="store_true", help="schema checks only (fast)")
+    p.add_argument(
+        "--decode-splits",
+        nargs="+",
+        choices=SPLITS,
+        help="decode images only for these splits (CI pulls just the annotations and the test images)",
+    )
     args = p.parse_args()
 
     cfg = yaml.safe_load(Path(args.params).read_text())["validate"]
-    rep = validate(Path(args.src), cfg, check_images=not args.skip_image_decode)
+    decode = False if args.skip_image_decode else (set(args.decode_splits) if args.decode_splits else True)
+    rep = validate(Path(args.src), cfg, check_images=decode)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(rep.to_dict(), indent=2))

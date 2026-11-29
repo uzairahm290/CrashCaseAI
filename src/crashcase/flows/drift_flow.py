@@ -28,6 +28,16 @@ def drift_check(current_days: int = 7, retrain_on_drift: bool = False) -> dict:
     log = get_run_logger()
     result = check(current_days)
     log.info("drift: %s", result)
+    if result["status"] == "drift":
+        from crashcase.db import DriftReport
+        from crashcase.monitoring.alerts import maybe_trigger_retrain
+
+        settings = get_settings()
+        with get_sessionmaker(settings)() as session:
+            log.info(
+                "GitHub retrain trigger: %s",
+                maybe_trigger_retrain(session, settings, session.get(DriftReport, result["id"])),
+            )
     if result["status"] == "drift" and retrain_on_drift:
         from crashcase.flows.retrain_flow import retrain
 

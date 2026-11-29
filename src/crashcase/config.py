@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     bento_url: str = "http://localhost:3005"
     # Local path, or an MLflow URI such as models:/crashcase-damage-seg@champion
     damage_weights: str = "models/damage-seg.pt"
+    model_refresh_seconds: float = 60  # how often a models:/name@alias detector re-checks the alias
+    # Closed loop: a drift check that finds drift starts .github/workflows/retrain.yml
+    retrain_on_drift: bool = False
+    github_token: str = ""  # fine-grained token with Contents: read & write on github_repo
+    github_repo: str = "uzairahm290/CrashCase-AI"
+    retrain_cooldown_hours: float = 6
     parts_weights: str = ""
     embedder_backend: str = "histogram"  # "histogram" or "clip"
     embed_dim: int = 512

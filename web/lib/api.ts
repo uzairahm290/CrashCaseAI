@@ -15,6 +15,8 @@ export interface Detection {
   confidence: number;
   bbox: [number, number, number, number];
   severity: number;
+  /** Outline of the damage mask, [x, y] in image pixels; empty for the stub detector. */
+  polygon?: [number, number][];
 }
 
 export interface SimilarClaim {

@@ -34,6 +34,26 @@ export default function PhotoStage({ claimId, images, assessments, quality, curr
               setSize((s) => ({ ...s, [current]: { w: img.naturalWidth, h: img.naturalHeight } }));
             }}
           />
+          {dims && (
+            // The model's explanation: the exact pixels it marked as damage, under each box.
+            <svg
+              className={styles.masks}
+              viewBox={`0 0 ${dims.w} ${dims.h}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              {assessments.map((a, i) =>
+                a.image === current && a.detection.polygon && a.detection.polygon.length > 2 ? (
+                  <polygon
+                    key={i}
+                    points={a.detection.polygon.map(([x, y]) => `${x},${y}`).join(" ")}
+                    data-on={selected === i || undefined}
+                    data-dim={selected != null && selected !== i ? true : undefined}
+                  />
+                ) : null,
+              )}
+            </svg>
+          )}
           {dims &&
             assessments.map((a, i) => {
               if (a.image !== current) return null;
@@ -52,9 +72,10 @@ export default function PhotoStage({ claimId, images, assessments, quality, curr
                     height: `${((y2 - y1) / dims.h) * 100}%`,
                   }}
                   onClick={() => onSelect(selected === i ? null : i)}
-                  aria-label={`Damage ${i + 1}: ${label(a.detection.damage_type)} on ${label(a.detection.part)}`}
+                  aria-label={`Damage ${i + 1}: ${label(a.detection.damage_type)} on ${label(a.detection.part)}, ${Math.round(a.detection.confidence * 100)}% confidence`}
                 >
                   <span className={styles.num}>{i + 1}</span>
+                  <span className={styles.conf}>{Math.round(a.detection.confidence * 100)}%</span>
                 </button>
               );
             })}

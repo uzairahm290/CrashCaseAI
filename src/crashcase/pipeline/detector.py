@@ -8,6 +8,7 @@ so the whole system can be deployed and tested before any model is trained.
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Protocol
 
 import numpy as np
@@ -15,6 +16,8 @@ from PIL import Image
 
 from crashcase.config import Settings
 from crashcase.schemas import DAMAGE_TYPES, PARTS, Detection
+
+log = logging.getLogger(__name__)
 
 
 def normalize_label(name: str) -> str:
@@ -103,9 +106,21 @@ class YoloDetector:
         boxes = [[float(v) for v in b] for b in result.boxes.xyxy]
         return masks, names, confs, boxes
 
+    @staticmethod
+    def _outlines(result, max_points: int = 64) -> list[list[list[float]]]:
+        """Mask outlines in original-image pixels, thinned to at most `max_points` points."""
+        if result.masks is None:
+            return []
+        out = []
+        for poly in result.masks.xy:
+            step = max(1, len(poly) // max_points)
+            out.append([[round(float(x), 1), round(float(y), 1)] for x, y in poly[::step]])
+        return out
+
     def detect(self, image: Image.Image) -> list[Detection]:
         dmg = self.damage_model.predict(image, conf=self.conf, verbose=False)[0]
         d_masks, d_names, d_confs, d_boxes = self._masks(dmg)
+        outlines = self._outlines(dmg) or [[] for _ in d_masks]
 
         p_masks, p_names = [], []
         if self.parts_model is not None:
@@ -113,7 +128,7 @@ class YoloDetector:
             p_masks, p_names, _, _ = self._masks(parts)
 
         out: list[Detection] = []
-        for mask, name, conf, box in zip(d_masks, d_names, d_confs, d_boxes, strict=True):
+        for mask, name, conf, box, outline in zip(d_masks, d_names, d_confs, d_boxes, outlines, strict=True):
             part, severity = "unknown", None
             best_overlap = 0
             for p_mask, p_name in zip(p_masks, p_names, strict=True):
@@ -132,6 +147,7 @@ class YoloDetector:
                     confidence=round(conf, 3),
                     bbox=box,
                     severity=round(min(severity, 1.0), 3),
+                    polygon=outline,
                 )
             )
         return out
@@ -157,9 +173,70 @@ class BentoDetector:
         return [Detection(**d) for d in r.json()]
 
 
+class RegistryDetector:
+    """Serves whatever version a registry alias points at, e.g. models:/crashcase-damage-seg@champion.
+
+    Promotion and rollback are alias moves in MLflow; this checks the alias every
+    `refresh_seconds` and swaps in the new weights, so the running worker follows the registry
+    without a redeploy. A failed check keeps serving the current model.
+    """
+
+    def __init__(self, uri: str, parts_weights: str = "", refresh_seconds: float = 60):
+        import threading
+
+        name_alias = uri.removeprefix("models:/")
+        self.name, _, self.alias = name_alias.partition("@")
+        self.parts_weights = parts_weights
+        self.refresh_seconds = refresh_seconds
+        self._lock = threading.Lock()
+        self._inner: YoloDetector | None = None
+        self._serving: str | None = None
+        self._checked = 0.0
+        self._refresh()
+
+    @property
+    def version(self) -> str:
+        return f"{self.name} v{self._serving}"
+
+    def _refresh(self) -> None:
+        import time
+
+        from mlflow import MlflowClient
+
+        from crashcase import metrics
+
+        self._checked = time.monotonic()
+        target = str(MlflowClient().get_model_version_by_alias(self.name, self.alias).version)
+        if target == self._serving:
+            return
+        inner = YoloDetector(f"models:/{self.name}/{target}", self.parts_weights)
+        with self._lock:
+            first = self._serving is None
+            self._inner, self._serving = inner, target
+        metrics.MODEL_VERSION.set(float(target))
+        if not first:
+            metrics.MODEL_RELOADS.inc()
+        log.info("serving %s@%s = version %s", self.name, self.alias, target)
+
+    def detect(self, image: Image.Image) -> list[Detection]:
+        import time
+
+        if time.monotonic() - self._checked > self.refresh_seconds:
+            try:
+                self._refresh()
+            except Exception:  # noqa: BLE001 - registry unreachable: keep the current model
+                log.warning("could not check %s@%s; still serving v%s", self.name, self.alias, self._serving)
+        with self._lock:
+            inner = self._inner
+        return inner.detect(image)
+
+
 def build_detector(settings: Settings) -> Detector:
     if settings.detector_backend == "bento":
         return BentoDetector(settings.bento_url)
     if settings.detector_backend == "yolo":
-        return YoloDetector(settings.damage_weights, settings.parts_weights)
+        w = settings.damage_weights
+        if w.startswith("models:/") and "@" in w:
+            return RegistryDetector(w, settings.parts_weights, settings.model_refresh_seconds)
+        return YoloDetector(w, settings.parts_weights)
     return StubDetector()

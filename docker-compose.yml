@@ -83,7 +83,7 @@ services:
     environment:
       <<: *app-env
       PREFECT_API_URL: http://prefect:4200/api
-      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
     profiles: ["mlops"]
     depends_on: [prefect, postgres, mlflow]
 
@@ -106,7 +106,7 @@ services:
       - path: .env
         required: false
     environment:
-      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
     volumes:
       - .:/work
       - model-cache:/root/.cache
@@ -128,7 +128,7 @@ services:
     environment:
       CC_DETECTOR_BACKEND: ${DETECTOR_MODEL:-stub}
       CC_DAMAGE_WEIGHTS: ${DAMAGE_WEIGHTS:-models/damage-seg.pt}
-      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
     volumes:
       - ./models:/app/models:ro
     ports: ["3005:3005"]
@@ -170,6 +170,7 @@ services:
     image: prom/prometheus:v2.53.0
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports: ["9090:9090"]
 
   grafana:

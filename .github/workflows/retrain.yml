@@ -1,0 +1,102 @@
+name: Retrain
+
+# Closed loop. Started by the app when a drift check finds drift (repository_dispatch
+# "drift-detected", see src/crashcase/monitoring/alerts.py), or by hand.
+#   retrain a challenger from the champion -> eval gate on the fixed test split
+#   -> promote (alias "champion" moves; the live app follows within a minute) or reject
+#   -> verify the live app -> roll back automatically if it misbehaves
+on:
+  repository_dispatch:
+    types: [drift-detected]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why retrain
+        default: manual retrain
+
+concurrency:
+  group: retrain
+  cancel-in-progress: false
+
+env:
+  MLFLOW_TRACKING_URI: https://dagshub.com/uzairahm290/CrashCase-AI.mlflow
+  MLFLOW_TRACKING_USERNAME: uzairahm290
+  MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
+  MODEL: crashcase-damage-seg
+  REASON: ${{ github.event.client_payload.reason || inputs.reason || 'retrain' }}
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libgl1
+      - run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[train]"
+      - name: DVC remote credentials
+        run: |
+          dvc remote modify origin --local access_key_id "${{ secrets.DAGSHUB_TOKEN }}"
+          dvc remote modify origin --local secret_access_key "${{ secrets.DAGSHUB_TOKEN }}"
+      - uses: actions/cache@v4
+        with:
+          path: .dvc/cache
+          key: dvc-yolo-${{ hashFiles('dvc.lock') }}
+      - run: dvc pull datasets/cardd_yolo
+
+      - name: Champion before
+        run: python training/registry.py status
+
+      - name: Fine-tune a challenger from the champion
+        run: python training/retrain.py --reason "$REASON"
+
+      - name: Challenger vs champion on the fixed test split
+        id: gate
+        continue-on-error: true
+        run: |
+          V=$(python -c "import json; print(json.load(open('reports/challenger.json'))['challenger'])")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          python training/eval_gate.py --candidate "models:/$MODEL/$V"
+
+      - name: Promote the challenger
+        id: promote
+        if: steps.gate.outcome == 'success'
+        run: |
+          python training/registry.py promote "${{ steps.gate.outputs.version }}" --reason "passed the gate after: $REASON"
+
+      - name: Reject the challenger (champion unchanged)
+        if: steps.gate.outcome != 'success'
+        run: |
+          python training/registry.py reject "${{ steps.gate.outputs.version }}" --reason "worse than the champion on the test split"
+
+      - name: Verify the live app serves the new champion
+        id: verify
+        if: steps.promote.outcome == 'success' && vars.APP_URL != ''
+        continue-on-error: true
+        run: >-
+          python scripts/verify_live.py --url "${{ vars.APP_URL }}"
+          --expect "$MODEL v${{ steps.gate.outputs.version }}"
+
+      - name: Roll back
+        if: steps.verify.outcome == 'failure'
+        run: |
+          python training/registry.py rollback --reason "live verification failed after promotion"
+          echo "### Rolled back: v${{ steps.gate.outputs.version }} failed live verification" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Champion after
+        if: always()
+        run: |
+          python training/registry.py status | tee status.txt
+          { echo '```'; cat status.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retrain-reports
+          path: reports/*.json

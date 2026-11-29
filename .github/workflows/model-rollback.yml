@@ -1,0 +1,29 @@
+name: Model rollback
+
+# Manual escape hatch: point "champion" back at the version it replaced (or any version).
+# The live app follows the alias within a minute; no redeploy.
+on:
+  workflow_dispatch:
+    inputs:
+      to_version:
+        description: Version to restore (blank = the previous champion)
+        default: ""
+      reason:
+        description: Why
+        default: manual rollback
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_TRACKING_URI: https://dagshub.com/uzairahm290/CrashCase-AI.mlflow
+      MLFLOW_TRACKING_USERNAME: uzairahm290
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install "mlflow>=2.12,<3" "sqlalchemy<2.1" pyyaml
+      - run: python training/registry.py rollback ${{ inputs.to_version && format('--to {0}', inputs.to_version) || '' }} --reason "${{ inputs.reason }}"
+      - run: python training/registry.py status | tee -a "$GITHUB_STEP_SUMMARY"

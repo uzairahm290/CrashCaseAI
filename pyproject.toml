@@ -34,7 +34,8 @@ dependencies = [
 ml = [
     "ultralytics>=8.2",
     "open_clip_torch>=2.24",
-    "mlflow>=2.12",
+    "mlflow>=2.12,<3",  # same client as training; the registry is on DagsHub
+    "sqlalchemy<2.1",  # mlflow 2.x imports a pool class removed in SQLAlchemy 2.1
 ]
 flows = [
     "prefect>=3.1,<4",
