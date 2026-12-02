@@ -52,7 +52,7 @@ def test_seed_search_and_claim_flow(pg_settings):
         a = body["result"]["assessments"][0]
         # 4 seeded per (category, damage, part); search falls back to the whole damage type
         # when the part alone has fewer than top_k, so expect top_k unless the pool is smaller
-        pool = 4 * len(PARTS_FOR_DAMAGE[a["damage_type"]])
+        pool = 4 * len(PARTS_FOR_DAMAGE[a["detection"]["damage_type"]])
         assert a["basis"] == "retrieval"
         assert len(a["similar_claims"]) == min(pg_settings.top_k, pool)
         sims = [s["similarity"] for s in a["similar_claims"]]

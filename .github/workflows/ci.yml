@@ -46,10 +46,15 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install pyyaml pillow numpy "dvc[s3]>=3.50"
-      - name: DVC remote credentials
+      - name: DagsHub credentials (whitespace stripped from the token)
+        env:
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
         run: |
-          dvc remote modify origin --local access_key_id "${{ secrets.DAGSHUB_TOKEN }}"
-          dvc remote modify origin --local secret_access_key "${{ secrets.DAGSHUB_TOKEN }}"
+          TOKEN=$(printf '%s' "$DAGSHUB_TOKEN" | tr -d '[:space:]')
+          [ -n "$TOKEN" ] || { echo "::error::secret DAGSHUB_TOKEN is not set"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          dvc remote modify origin --local access_key_id "$TOKEN"
+          dvc remote modify origin --local secret_access_key "$TOKEN"
       - name: Cache the raw dataset (keyed on its DVC md5)
         uses: actions/cache@v4
         with:
@@ -77,7 +82,6 @@ jobs:
     env:
       MLFLOW_TRACKING_URI: https://dagshub.com/uzairahm290/CrashCase-AI.mlflow
       MLFLOW_TRACKING_USERNAME: uzairahm290
-      MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -88,10 +92,16 @@ jobs:
       - run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[train]"
-      - name: DVC remote credentials
+      - name: DagsHub credentials (whitespace stripped from the token)
+        env:
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
         run: |
-          dvc remote modify origin --local access_key_id "${{ secrets.DAGSHUB_TOKEN }}"
-          dvc remote modify origin --local secret_access_key "${{ secrets.DAGSHUB_TOKEN }}"
+          TOKEN=$(printf '%s' "$DAGSHUB_TOKEN" | tr -d '[:space:]')
+          [ -n "$TOKEN" ] || { echo "::error::secret DAGSHUB_TOKEN is not set"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          dvc remote modify origin --local access_key_id "$TOKEN"
+          dvc remote modify origin --local secret_access_key "$TOKEN"
+          echo "MLFLOW_TRACKING_PASSWORD=$TOKEN" >> "$GITHUB_ENV"
       - name: Pull the candidate model and the fixed test split
         run: >-
           dvc pull models/damage-seg.pt datasets/cardd_yolo/data.yaml

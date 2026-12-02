@@ -18,12 +18,19 @@ jobs:
     env:
       MLFLOW_TRACKING_URI: https://dagshub.com/uzairahm290/CrashCase-AI.mlflow
       MLFLOW_TRACKING_USERNAME: uzairahm290
-      MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install "mlflow>=2.12,<3" "sqlalchemy<2.1" pyyaml
+      - name: DagsHub credentials (whitespace stripped from the token)
+        env:
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          TOKEN=$(printf '%s' "$DAGSHUB_TOKEN" | tr -d '[:space:]')
+          [ -n "$TOKEN" ] || { echo "::error::secret DAGSHUB_TOKEN is not set"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          echo "MLFLOW_TRACKING_PASSWORD=$TOKEN" >> "$GITHUB_ENV"
       - run: python training/registry.py rollback ${{ inputs.to_version && format('--to {0}', inputs.to_version) || '' }} --reason "${{ inputs.reason }}"
       - run: python training/registry.py status | tee -a "$GITHUB_STEP_SUMMARY"
